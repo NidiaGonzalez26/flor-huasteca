@@ -222,11 +222,11 @@ document.addEventListener("click", ev => {
     lista(abiertas).filter(o=>o.mesa.trim().toLowerCase()===v).forEach(o=>lote.update(db.doc("ordenes/"+o.id),{pagada:true,pago:b.dataset.p,diaPago:dia()}));
     lote.commit().catch(falla); delete pagaCon[v]; aviso("Cuenta cobrada");
   }
-  else if (a === "hay") ref().update(new firebase.firestore.FieldPath("agotado",v), !no(v)).catch(falla);
+  else if (a === "hay") ref().set({agotado:{[v]:!no(v)}},{merge:true}).catch(falla);
   else if (a === "todo") {
     const agot = {...menu.agotado};
     GRUPOS()[v][1].forEach(([k])=>agot[k] = b.dataset.p === "no");
-    ref().update({agotado:agot}).catch(falla);
+    ref().set({agotado:agot},{merge:true}).catch(falla);
   }
   else if (a === "guardarPrecios") {
     const campos = [...document.querySelectorAll('input[id^="p:"],input[id^="pb:"]')];
