@@ -114,8 +114,9 @@ function vistaTomar(){
     if (f.estilo === "Otro") h += campo("otro", f.otro, "Escribe cómo los quiere");
   }
   if (f.plato === "bebida")
-    h += `<div class="fila">${menu.bebidas.map(b=>chip("bebida",b.n,b.n+" "+dinero(b.p),f.bebida===b.n,no("b:"+b.n))).join("")}</div>`;
-  if (!["gordita","bocol"].includes(f.plato)) h += `<h3>Cantidad</h3><div class="fila"><button data-a="menos">−</button><span class="grande">${f.cant}</span><button data-a="mas">+</button></div>`;
+    h += `<h3>¿Cuántas de cada bebida?</h3>` + menu.bebidas.map(b=>{ const n = f.porGuiso[b.n]||0, agot = no("b:"+b.n);
+      return `<div class="linea"><div>${esc(b.n)} ${dinero(b.p)}${agot?" (agotado)":""}</div><div class="fila"><button data-a="gmenos" data-v="${esc(b.n)}">−</button><span class="grande">${n}</span><button data-a="gmas" data-v="${esc(b.n)}" ${agot?"disabled":""}>+</button></div></div>`; }).join("");
+  if (!["gordita","bocol","bebida"].includes(f.plato)) h += `<h3>Cantidad</h3><div class="fila"><button data-a="menos">−</button><span class="grande">${f.cant}</span><button data-a="mas">+</button></div>`;
   h += `<h3>Extra (opcional)</h3>${campo("extra", f.extra, "Qué extra o indicación")}${campo("extraP", f.extraP, "Costo extra por cada uno (si tiene)", "decimal")}
     <button class="pri" data-a="agregar">Agregar a persona ${persona}</button></div>`;
   if (carrito.length) h += `<h2>Pedido</h2>` + porPersona(carrito, l=>`<button data-a="borrar" data-v="${carrito.indexOf(l)}">✕</button>`) +
@@ -225,8 +226,11 @@ document.addEventListener("click", ev => {
   else if (a === "menos") f.cant = Math.max(1, f.cant-1);
   else if (a === "mas") f.cant++;
   else if (a === "agregar") {
-    const l = armarLinea(f); if (typeof l === "string") return aviso(l);
-    l.persona = persona; carrito.push(l); f = nuevoForm(f.plato); aviso("Agregado");
+    // Las bebidas pueden ser varias a la vez: cada una es su propia línea.
+    const forms = f.plato !== "bebida" ? [f] : Object.entries(f.porGuiso).filter(([,n])=>n>0).map(([bebida,cant])=>({...f, bebida, cant}));
+    if (!forms.length) return aviso("Pon cuántas de cada bebida con +");
+    const ls = forms.map(armarLinea), mal = ls.find(l=>typeof l === "string"); if (mal) return aviso(mal);
+    ls.forEach(l=>carrito.push({...l, persona})); f = nuevoForm(f.plato); aviso("Agregado");
   }
   else if (a === "borrar") carrito.splice(v,1);
   else if (a === "enviar") {
