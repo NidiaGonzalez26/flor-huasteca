@@ -153,12 +153,14 @@ function vistaCuentas(){
     return `<div class="card"><div class="titulo grande">${titulo(os[0].mesa)}</div>${porPersona(os.flatMap(o=>o.items))}
       <p class="grande">Total: ${dinero(total)}</p>${campo("paga:"+k, pagaCon[k]||"", "¿Con cuánto paga? (efectivo)", "decimal")}
       <p class="grande" data-cambio="${esc(k)}">${cambio(da,total)}</p>
-      <div class="fila"><button class="pri" data-a="cobrar" data-v="${esc(k)}" data-p="efectivo">Cobrado en efectivo</button><button data-a="cobrar" data-v="${esc(k)}" data-p="transferencia">Por transferencia</button></div></div>`;
+      <div class="fila"><button class="pri" data-a="cobrar" data-v="${esc(k)}" data-p="efectivo">Cobrado en efectivo</button><button data-a="cobrar" data-v="${esc(k)}" data-p="transferencia">Por transferencia</button></div>
+      <div class="fila" style="margin-top:12px"><button data-a="agregarA" data-v="${esc(k)}">+ Agregar más</button>${esDuena?`<button data-a="borrarCuenta" data-v="${esc(k)}">${quitar.includes("cta:"+k)?"¿Seguro? Toca otra vez":"Borrar cuenta"}</button>`:""}</div></div>`;
   }).join("") || "<p>No hay cuentas abiertas.</p>") + `</div>`;
   if (esDuena) {
     const cobradas = lista(hoy).filter(o=>o.pagada && o.diaPago===dia());
     const suma = p => cobradas.filter(o=>o.pago===p).reduce((s,o)=>s+o.total,0);
     h += `<h2>Cobrado hoy</h2><div class="card">Efectivo: <b>${dinero(suma("efectivo"))}</b><br>Transferencia: <b>${dinero(suma("transferencia"))}</b><p class="grande">Total: ${dinero(suma("efectivo")+suma("transferencia"))}</p></div>`;
+    h += cobradas.map(o=>`<div class="linea"><div><b>${titulo(o.mesa)}</b><div class="chico">${hora(o)} · ${esc(o.pago)} · ${dinero(o.total)}</div></div><button data-a="cancelar" data-v="${o.id}">${quitar.includes(o.id)?"¿Seguro? Toca otra vez":"Borrar"}</button></div>`).join("");
   }
   return h;
 }
@@ -213,7 +215,22 @@ document.addEventListener("click", ev => {
   const b = ev.target.closest("[data-a]"); if (!b) return;
   const a = b.dataset.a, v = b.dataset.v;
   if (a === "salir") return auth.signOut();
-  if (a === "tab") tab = v;
+  if (a === "tab") { tab = v; quitar = []; }
+  else if (a === "agregarA") {
+    const os = lista(abiertas).filter(o=>o.mesa.trim().toLowerCase()===v);
+    if (!os.length) return;
+    if (carrito.length && mesa.trim().toLowerCase() !== v) return aviso("Primero envía o vacía el pedido que estás tomando.");
+    mesa = os[0].mesa; personas = Math.max(personas, ...os.flatMap(o=>o.items.map(l=>l.persona||1)));
+    persona = 1; tab = "tomar"; render(true); scrollTo(0,0); return aviso("Agrega lo nuevo y envíalo a cocina");
+  }
+  else if (a === "borrarCuenta") {
+    if (!quitar.includes("cta:"+v)) quitar.push("cta:"+v);
+    else {
+      const lote = db.batch();
+      lista(abiertas).filter(o=>o.mesa.trim().toLowerCase()===v).forEach(o=>lote.delete(db.doc("ordenes/"+o.id)));
+      lote.commit().catch(falla); quitar = quitar.filter(x=>x!=="cta:"+v); delete pagaCon[v]; aviso("Cuenta borrada");
+    }
+  }
   else if (a === "plato") f = nuevoForm(v);
   else if (a === "persona") persona = Number(v);
   else if (a === "otraPersona") persona = ++personas;
