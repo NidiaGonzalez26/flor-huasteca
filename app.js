@@ -34,20 +34,25 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt
 const dinero = n => "$" + Number(n).toLocaleString("es-MX");
 const dia = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset()*60000).toISOString().slice(0,10); };
 const no = k => !!menu.agotado[k];
-function nuevoForm(plato){ return {plato,cant:1,guisos:[],salsa:"",forma:"orden",huevo:false,cecina:false,relleno:"",color:"",estilo:"",otro:"",bebida:"",extra:"",extraP:""}; }
+function nuevoForm(plato){ return {plato,cant:1,guisos:[],porGuiso:{},mixta:"",salsa:[],forma:"orden",huevo:false,cecina:false,relleno:"",color:"",estilo:"",otro:"",bebida:"",extra:"",extraP:""}; }
 function aviso(t){ const a=$("#aviso"); a.textContent=t; a.style.display="block"; clearTimeout(a.t); a.t=setTimeout(()=>a.style.display="none",3500); }
 const falla = e => aviso("No se pudo guardar: " + (e.code === "permission-denied" ? "este usuario no tiene permiso." : e.message));
 
 // Arma la línea del pedido a partir de lo elegido; regresa texto de error si falta algo.
 function armarLinea(f){
   const P = menu.precios, det = [], usa = [f.plato];
-  let nombre = PLATOS[f.plato], unit = 0;
-  if (["gordita","bocol","sope","migada"].includes(f.plato)) {
+  let nombre = PLATOS[f.plato], unit = 0, cant = f.cant;
+  if (["gordita","bocol"].includes(f.plato)) {
+    const xs = Object.entries(f.porGuiso).filter(([,n])=>n>0);
+    if (!xs.length) return "Pon cuántas de cada guiso con +";
+    cant = xs.reduce((s,[,n])=>s+n,0); det.push(xs.map(([g,n])=>n+" "+g).join(", ")); usa.push(...xs.map(([g])=>"g:"+g)); unit = P[f.plato];
+    if (f.mixta.trim()) det.push("Nota: "+f.mixta.trim());
+  } else if (["sope","migada"].includes(f.plato)) {
     if (!f.guisos.length) return "Elige al menos un guiso";
     det.push(f.guisos.join(" + ")); usa.push(...f.guisos.map(g=>"g:"+g)); unit = P[f.plato];
   } else if (f.plato === "ench") {
-    if (!f.salsa) return "Elige la salsa";
-    det.push(f.salsa); usa.push("s:"+f.salsa);
+    if (!f.salsa.length) return "Elige la salsa";
+    det.push(f.salsa.join(" + ")); usa.push(...f.salsa.map(x=>"s:"+x));
     if (f.forma === "orden") {
       const n = (f.huevo?1:0) + (f.cecina?1:0);
       nombre = "Orden de enchiladas (5)"; unit = [P.orden,P.ordenUno,P.ordenDos][n];
@@ -57,6 +62,7 @@ function armarLinea(f){
     } else { nombre = "Enchilada (pieza)"; unit = P.pieza; }
     if (f.relleno === "huevo" && f.forma === "orden") { det.push("rellenas de huevo"); usa.push("i:Huevo"); unit += P.rellenaHuevo; }
     if (f.relleno === "queso") { det.push("rellenas de queso"); usa.push("i:Queso"); }
+    if (f.forma === "orden" && f.mixta.trim()) det.push("Nota: "+f.mixta.trim());
   } else if (f.plato === "chil") {
     if (!f.color) return "Elige rojos o verdes";
     if (!f.huevo && !f.cecina) return "Elige huevo, cecina o ambos";
@@ -75,7 +81,7 @@ function armarLinea(f){
   if (usa.some(no)) return "Algo de lo elegido ya se agotó";
   const extraP = Math.max(0, Number(f.extraP) || 0);
   if (f.extra.trim() || extraP) { det.push("Extra: " + (f.extra.trim() || "sin nombre") + (extraP ? " (+"+dinero(extraP)+" c/u)" : "")); unit += extraP; }
-  return {nombre, detalle:det.join(", "), cant:f.cant, unit, total:unit*f.cant, usa};
+  return {nombre, detalle:det.join(", "), cant, unit, total:unit*cant, usa};
 }
 
 /* ---------- pantallas ---------- */
@@ -87,14 +93,19 @@ function vistaTomar(){
     Array.from({length:personas},(_,i)=>chip("persona",i+1,"Persona "+(i+1),persona===i+1)).join("") +
     `<button data-a="otraPersona">+ Otra persona</button></div><h3>¿Qué pide la persona ${persona}?</h3><div class="fila">` +
     Object.entries(PLATOS).map(([k,n])=>chip("plato",k,n,f.plato===k,no(k))).join("") + `</div><div class="card">`;
-  if (["gordita","bocol","sope","migada"].includes(f.plato))
+  if (["gordita","bocol"].includes(f.plato))
+    h += `<h3>¿Cuántas de cada guiso?</h3>` + menu.guisos.map(g=>{ const n = f.porGuiso[g]||0, agot = no("g:"+g);
+      return `<div class="linea"><div>${esc(g)}${agot?" (agotado)":""}</div><div class="fila"><button data-a="gmenos" data-v="${esc(g)}">−</button><span class="grande">${n}</span><button data-a="gmas" data-v="${esc(g)}" ${agot?"disabled":""}>+</button></div></div>`; }).join("") +
+      `<h3>¿Alguna lleva 2 guisos?</h3><p>Cuéntala en un guiso y escribe aquí el otro.</p>${campo("mixta", f.mixta, "Ej. la de huevo lleva frijoles")}`;
+  if (["sope","migada"].includes(f.plato))
     h += `<h3>Guisos (puedes elegir varios)</h3><div class="fila">${menu.guisos.map(g=>chip("guiso",g,g,f.guisos.includes(g),no("g:"+g))).join("")}</div>`;
   if (f.plato === "ench") {
-    h += `<h3>Salsa</h3><div class="fila">${menu.salsas.map(s=>chip("salsa",s,s,f.salsa===s,no("s:"+s))).join("")}</div>
+    h += `<h3>${f.forma==="orden"?"Salsas (puedes elegir varias)":"Salsa"}</h3><div class="fila">${menu.salsas.map(s=>chip("salsa",s,s,f.salsa.includes(s),no("s:"+s))).join("")}</div>
       <h3>¿Orden o pieza?</h3><div class="fila">${chip("forma","orden","Orden de 5",f.forma==="orden")}${chip("forma","pieza","Por pieza",f.forma==="pieza")}</div>`;
     if (f.forma === "orden") h += `<h3>Acompañadas</h3><div class="fila">${chip("huevo","","Con huevo",f.huevo,no("i:Huevo"))}${chip("cecina","","Con cecina",f.cecina,no("i:Cecina"))}</div>`;
     h += `<h3>Relleno</h3><div class="fila">${chip("relleno","","Sencillas",!f.relleno)}${chip("relleno","queso","Queso",f.relleno==="queso",no("i:Queso"))}${f.forma==="orden"?chip("relleno","huevo","Huevo (+"+dinero(menu.precios.rellenaHuevo)+")",f.relleno==="huevo",no("i:Huevo")):""}</div>`;
   }
+  if (f.plato === "ench" && f.forma === "orden") h += `<h3>Nota de salsas (opcional)</h3>${campo("mixta", f.mixta, "Ej. 3 verdes y 2 huasteca")}`;
   if (f.plato === "chil")
     h += `<h3>Salsa</h3><div class="fila">${["rojos","verdes"].map(c=>chip("color",c,c,f.color===c,no("s:Chilaquiles "+c))).join("")}</div>
       <h3>Con</h3><div class="fila">${chip("huevo","","Huevo",f.huevo,no("i:Huevo"))}${chip("cecina","","Cecina",f.cecina,no("i:Cecina"))}</div>`;
@@ -104,8 +115,8 @@ function vistaTomar(){
   }
   if (f.plato === "bebida")
     h += `<div class="fila">${menu.bebidas.map(b=>chip("bebida",b.n,b.n+" "+dinero(b.p),f.bebida===b.n,no("b:"+b.n))).join("")}</div>`;
-  h += `<h3>Cantidad</h3><div class="fila"><button data-a="menos">−</button><span class="grande">${f.cant}</span><button data-a="mas">+</button></div>
-    <h3>Extra (opcional)</h3>${campo("extra", f.extra, "Qué extra o indicación")}${campo("extraP", f.extraP, "Costo extra por cada uno (si tiene)", "decimal")}
+  if (!["gordita","bocol"].includes(f.plato)) h += `<h3>Cantidad</h3><div class="fila"><button data-a="menos">−</button><span class="grande">${f.cant}</span><button data-a="mas">+</button></div>`;
+  h += `<h3>Extra (opcional)</h3>${campo("extra", f.extra, "Qué extra o indicación")}${campo("extraP", f.extraP, "Costo extra por cada uno (si tiene)", "decimal")}
     <button class="pri" data-a="agregar">Agregar a persona ${persona}</button></div>`;
   if (carrito.length) h += `<h2>Pedido</h2>` + porPersona(carrito, l=>`<button data-a="borrar" data-v="${carrito.indexOf(l)}">✕</button>`) +
     campo("nota", nota, "Nota para cocina (opcional)") +
@@ -205,9 +216,11 @@ document.addEventListener("click", ev => {
   else if (a === "plato") f = nuevoForm(v);
   else if (a === "persona") persona = Number(v);
   else if (a === "otraPersona") persona = ++personas;
+  else if (a === "salsa") f.salsa = f.forma !== "orden" ? [v] : f.salsa.includes(v) ? f.salsa.filter(x=>x!==v) : [...f.salsa, v];
+  else if (a === "gmas" || a === "gmenos") f.porGuiso[v] = Math.max(0, (f.porGuiso[v]||0) + (a === "gmas" ? 1 : -1));
   else if (a === "guiso") f.guisos = f.guisos.includes(v) ? f.guisos.filter(x=>x!==v) : [...f.guisos, v];
-  else if (["salsa","relleno","color","estilo","bebida"].includes(a)) f[a] = v;
-  else if (a === "forma") { f.forma = v; f.huevo = f.cecina = false; f.relleno = ""; }
+  else if (["relleno","color","estilo","bebida"].includes(a)) f[a] = v;
+  else if (a === "forma") { f.forma = v; f.salsa = []; f.mixta = ""; f.huevo = f.cecina = false; f.relleno = ""; }
   else if (a === "huevo" || a === "cecina") f[a] = !f[a];
   else if (a === "menos") f.cant = Math.max(1, f.cant-1);
   else if (a === "mas") f.cant++;
@@ -259,7 +272,7 @@ document.addEventListener("click", ev => {
 document.addEventListener("input", ev => {
   const {id, value} = ev.target;
   if (id === "mesa") mesa = value; else if (id === "nota") nota = value;
-  else if (["extra","extraP","otro"].includes(id)) f[id] = value;
+  else if (["extra","extraP","otro","mixta"].includes(id)) f[id] = value;
   else if (id.startsWith("paga:")) {
     const k = id.slice(5); pagaCon[k] = value;
     const total = lista(abiertas).filter(o=>o.mesa.trim().toLowerCase()===k).reduce((s,o)=>s+o.total,0);
