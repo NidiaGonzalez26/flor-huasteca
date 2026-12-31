@@ -148,11 +148,10 @@ function resumen(os){
     t[k] = (t[k]||0) + l.cant;
   });
   const enchiladas = 5*(t.orden||0), piezas = t.pieza||0, huevos = 5*(t.huevos||0), tortillas = enchiladas + piezas + huevos;
-  const filas = [["Gorditas",t.gordita],["Bocoles",t.bocol],["Sopes",t.sope],["Migadas",t.migada],["Órdenes de enchiladas",t.orden],
-    ["Enchiladas por pieza",t.pieza],["Órdenes de chilaquiles",t.chil],["Huevos al gusto",t.huevos],["Tortillas",tortillas]].filter(([,n])=>n);
+  const filas = [["Gorditas",t.gordita],["Bocoles",t.bocol],["Sopes",t.sope],["Migadas",t.migada],
+    ["Chilaquiles",t.chil],["Tortillas",tortillas]].filter(([,n])=>n);
   if (!filas.length) return "";
-  const de = [["enchiladas",enchiladas],["por pieza",piezas],["huevos",huevos]].filter(([,n])=>n).map(([x,n])=>n+" "+x).join(", ");
-  return `<div class="card"><h3>Por preparar</h3>${filas.map(([x,n])=>`<div class="linea"><div>${x}${x==="Tortillas"?` <span class="chico">(${de})</span>`:""}</div><b class="grande">${n}</b></div>`).join("")}</div>`;
+  return `<div class="card"><h3>Por preparar</h3>${filas.map(([x,n])=>`<div class="linea"><div>${x}</div><b class="grande">${n}</b></div>`).join("")}</div>`;
 }
 function vistaOrdenes(){
   const os = lista(todas()).filter(o=>o.estado==="nueva");
