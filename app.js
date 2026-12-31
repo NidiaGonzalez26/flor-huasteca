@@ -158,7 +158,7 @@ function vistaOrdenes(){
   return `<div class="fila"><h2>Órdenes por preparar (${os.length})</h2>${audio?"":`<button class="pri" data-a="sonido">Activar sonido</button>`}</div>` + resumen(os) + `<div class="rejilla">` +
     (os.map(o=>`<div class="card"><div class="titulo grande">${titulo(o.mesa)}</div><div class="chico">${hora(o)} · ${esc(o.mesero)}${o.porEnviar?" · por enviar":""}</div>
       ${porPersona(o.items)}${o.nota?`<p><b>Nota:</b> ${esc(o.nota)}</p>`:""}<p class="grande">${dinero(o.total)}</p>
-      <div class="fila"><button class="pri" data-a="lista" data-v="${o.id}">Lista ✓</button></div></div>`).join("") || "<p>No hay órdenes pendientes.</p>") + `</div>`;
+      <div class="fila"><button class="pri" data-a="lista" data-v="${o.id}">Lista ✓</button>${esDuena?"":`<button data-a="cancelar" data-v="${o.id}">${quitar.includes(o.id)?"¿Seguro? Toca otra vez":"Borrar pedido"}</button>`}</div></div>`).join("") || "<p>No hay órdenes pendientes.</p>") + `</div>`;
 }
 function vistaCuentas(){
   const grupos = {};
@@ -169,7 +169,7 @@ function vistaCuentas(){
       <p class="grande">Total: ${dinero(total)}</p>${campo("paga:"+k, pagaCon[k]||"", "¿Con cuánto paga? (efectivo)", "decimal")}
       <p class="grande" data-cambio="${esc(k)}">${cambio(da,total)}</p>
       <div class="fila"><button class="pri" data-a="cobrar" data-v="${esc(k)}" data-p="efectivo">Cobrado en efectivo</button><button data-a="cobrar" data-v="${esc(k)}" data-p="transferencia">Por transferencia</button></div>
-      <div class="fila" style="margin-top:12px"><button data-a="agregarA" data-v="${esc(k)}">+ Agregar más</button>${esDuena?"":`<button data-a="borrarCuenta" data-v="${esc(k)}">${quitar.includes("cta:"+k)?"¿Seguro? Toca otra vez":"Borrar cuenta"}</button>`}</div></div>`;
+      <div class="fila" style="margin-top:12px"><button data-a="agregarA" data-v="${esc(k)}">+ Agregar más</button><button data-a="borrarCuenta" data-v="${esc(k)}">${quitar.includes("cta:"+k)?"¿Seguro? Toca otra vez":"Borrar cuenta"}</button></div></div>`;
   }).join("") || "<p>No hay cuentas abiertas.</p>") + `</div>`;
   if (esDuena) {
     const cobradas = lista(hoy).filter(o=>o.pagada && o.diaPago===dia());
