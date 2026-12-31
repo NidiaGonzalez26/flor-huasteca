@@ -149,7 +149,7 @@ function resumen(os){
   });
   const enchiladas = 5*(t.orden||0), piezas = t.pieza||0, huevos = 5*(t.huevos||0), tortillas = enchiladas + piezas + huevos;
   const filas = [["Gorditas",t.gordita],["Bocoles",t.bocol],["Sopes",t.sope],["Migadas",t.migada],
-    ["Chilaquiles",t.chil],["Tortillas",tortillas]].filter(([,n])=>n);
+    ["Chilaquiles",t.chil],["Órdenes de huevo",t.huevos],["Tortillas",tortillas]].filter(([,n])=>n);
   if (!filas.length) return "";
   return `<div class="card"><h3>Por preparar</h3>${filas.map(([x,n])=>`<div class="linea"><div>${x}</div><b class="grande">${n}</b></div>`).join("")}</div>`;
 }
