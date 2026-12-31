@@ -27,7 +27,7 @@ const ETIQUETAS = {gordita:"Gordita",bocol:"Bocol",sope:"Sope",migada:"Migada",c
   pieza:"Enchilada por pieza",rellenaHuevo:"Extra relleno de huevo",huevos:"Huevos al gusto"};
 
 let menu = INICIAL, user = null, esDuena = false, tab = "tomar", carrito = [], mesa = "", nota = "", persona = 1, personas = 1;
-let f = nuevoForm("gordita"), abiertas = new Map(), hoy = new Map(), pagaCon = {}, vistas = null, audio = null, pendiente = false, quitar = [];
+let f = nuevoForm("gordita"), abiertas = new Map(), hoy = new Map(), pagaCon = {}, vistas = null, audio = null, pendiente = false, quitar = [], llevar = false, nombres = {};
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -90,11 +90,11 @@ const campo = (id, valor, ph, modo="text") => `<input id="${esc(id)}" value="${e
 
 function vistaTomar(){
   let h = campo("mesa", mesa, "Mesa o nombre (si no, se pone número)") + `<h3>¿Quién pide?</h3><div class="fila">` +
-    Array.from({length:personas},(_,i)=>chip("persona",i+1,"Persona "+(i+1),persona===i+1)).join("") +
-    `<button data-a="otraPersona">+ Otra persona</button></div><h3>¿Qué pide la persona ${persona}?</h3><div class="fila">` +
+    Array.from({length:personas},(_,i)=>chip("persona",i+1,nombres[i+1]||"Persona "+(i+1),persona===i+1)).join("") +
+    `<button data-a="otraPersona">+ Otra persona</button></div>${campo("pnombre", nombres[persona]||"", "Nombre de la persona (opcional)")}<h3>¿Qué pide ${esc(nombres[persona]||"la persona "+persona)}?</h3><div class="fila">` +
     Object.entries(PLATOS).map(([k,n])=>chip("plato",k,n,f.plato===k,no(k))).join("") + `</div><div class="card">`;
   if (["gordita","bocol"].includes(f.plato))
-    h += `<h3>¿Cuántas de cada guiso?</h3>` + menu.guisos.map(g=>{ const n = f.porGuiso[g]||0, agot = no("g:"+g);
+    h += `<h3>¿Cuántas de cada guiso?</h3>` + [...menu.guisos, "Surtido", "Surtido que no pique"].map(g=>{ const n = f.porGuiso[g]||0, agot = no("g:"+g);
       return `<div class="linea"><div>${esc(g)}${agot?" (agotado)":""}</div><div class="fila"><button data-a="gmenos" data-v="${esc(g)}">−</button><span class="grande">${n}</span><button data-a="gmas" data-v="${esc(g)}" ${agot?"disabled":""}>+</button></div></div>`; }).join("") +
       `<h3>¿Alguna lleva 2 guisos?</h3><p>Cuéntala en un guiso y escribe aquí el otro.</p>${campo("mixta", f.mixta, "Ej. la de huevo lleva frijoles")}`;
   if (["sope","migada"].includes(f.plato))
@@ -117,19 +117,20 @@ function vistaTomar(){
     h += `<h3>¿Cuántas de cada bebida?</h3>` + menu.bebidas.map(b=>{ const n = f.porGuiso[b.n]||0, agot = no("b:"+b.n);
       return `<div class="linea"><div>${esc(b.n)} ${dinero(b.p)}${agot?" (agotado)":""}</div><div class="fila"><button data-a="gmenos" data-v="${esc(b.n)}">−</button><span class="grande">${n}</span><button data-a="gmas" data-v="${esc(b.n)}" ${agot?"disabled":""}>+</button></div></div>`; }).join("");
   if (!["gordita","bocol","bebida"].includes(f.plato)) h += `<h3>Cantidad</h3><div class="fila"><button data-a="menos">−</button><span class="grande">${f.cant}</span><button data-a="mas">+</button></div>`;
+  h += `<h3>¿Dónde?</h3><div class="fila">${chip("llevar","","Comer aquí",!llevar)}${chip("llevar","si","🛍️ Para llevar",llevar)}</div>`;
   h += `<h3>Extra (opcional)</h3>${campo("extra", f.extra, "Qué extra o indicación")}${campo("extraP", f.extraP, "Costo extra por cada uno (si tiene)", "decimal")}
-    <button class="pri" data-a="agregar">Agregar a persona ${persona}</button></div>`;
+    <button class="pri" data-a="agregar">Agregar a ${esc(nombres[persona]||"persona "+persona)}</button></div>`;
   if (carrito.length) h += `<h2>Pedido</h2>` + porPersona(carrito, l=>`<button data-a="borrar" data-v="${carrito.indexOf(l)}">✕</button>`) +
     campo("nota", nota, "Nota para cocina (opcional)") +
     `<div id="barra"><button class="pri" data-a="enviar">Enviar a cocina · ${dinero(carrito.reduce((s,l)=>s+l.total,0))}</button></div>`;
   return h;
 }
-const linea = (l, boton="") => `<div class="linea"><div><b>${l.cant} × ${esc(l.nombre)}</b><div>${esc(l.detalle)}</div></div><div class="fila">${dinero(l.total)}${boton}</div></div>`;
+const linea = (l, boton="") => `<div class="linea"><div><b>${l.cant} × ${esc(l.nombre)}</b><div>${esc(l.detalle)}</div>${l.llevar?"<b>🛍️ PARA LLEVAR</b>":""}</div><div class="fila">${dinero(l.total)}${boton}</div></div>`;
 // Junta las líneas por persona y muestra cuánto lleva cada quien.
 function porPersona(items, boton=()=>""){
-  const varias = items.some(l=>l.persona>1), g = new Map();
+  const varias = items.some(l=>l.persona>1 || l.quien || (items===carrito && nombres[l.persona])), g = new Map();
   [...items].sort((a,b)=>(a.persona||1)-(b.persona||1)).forEach(l=>{ const p = l.persona||1; g.set(p, [...(g.get(p)||[]), l]); });
-  return [...g].map(([p,ls])=>(varias ? `<h3>Persona ${p}: ${dinero(ls.reduce((s,l)=>s+l.total,0))}</h3>` : "") + ls.map(l=>linea(l,boton(l))).join("")).join("");
+  return [...g].map(([p,ls])=>(varias ? `<h3>${esc(ls.find(l=>l.quien)?.quien || (items===carrito && nombres[p]) || "Persona "+p)}: ${dinero(ls.reduce((s,l)=>s+l.total,0))}</h3>` : "") + ls.map(l=>linea(l,boton(l))).join("")).join("");
 }
 // Sin mesa ni nombre: Pedido 1, 2, 3... empieza de nuevo cada día.
 const siguientePedido = () => "Pedido " + (1 + Math.max(0, ...[...todas().values()].map(o=>Number(/^pedido (\d+)$/i.exec(o.mesa)?.[1]) || 0)));
@@ -138,12 +139,27 @@ const hora = o => (o.creado ? o.creado.toDate() : new Date()).toLocaleTimeString
 const lista = m => [...m.values()].sort((a,b)=>(a.creado?.seconds??9e12)-(b.creado?.seconds??9e12));
 const todas = () => new Map([...hoy, ...abiertas]);
 
+// Lo que falta por preparar; solo sale lo que se ocupa.
+function resumen(os){
+  const t = {};
+  os.flatMap(o=>o.items).forEach(l=>{
+    let k = l.usa?.[0];
+    if (k === "ench") k = l.nombre.startsWith("Orden") ? "orden" : "pieza";
+    t[k] = (t[k]||0) + l.cant;
+  });
+  const enchiladas = 5*(t.orden||0), piezas = t.pieza||0, huevos = 5*(t.huevos||0), tortillas = enchiladas + piezas + huevos;
+  const filas = [["Gorditas",t.gordita],["Bocoles",t.bocol],["Sopes",t.sope],["Migadas",t.migada],["Órdenes de enchiladas",t.orden],
+    ["Enchiladas por pieza",t.pieza],["Órdenes de chilaquiles",t.chil],["Huevos al gusto",t.huevos],["Tortillas",tortillas]].filter(([,n])=>n);
+  if (!filas.length) return "";
+  const de = [["enchiladas",enchiladas],["por pieza",piezas],["huevos",huevos]].filter(([,n])=>n).map(([x,n])=>n+" "+x).join(", ");
+  return `<div class="card"><h3>Por preparar</h3>${filas.map(([x,n])=>`<div class="linea"><div>${x}${x==="Tortillas"?` <span class="chico">(${de})</span>`:""}</div><b class="grande">${n}</b></div>`).join("")}</div>`;
+}
 function vistaOrdenes(){
   const os = lista(todas()).filter(o=>o.estado==="nueva");
-  return `<div class="fila"><h2>Órdenes por preparar (${os.length})</h2>${audio?"":`<button class="pri" data-a="sonido">Activar sonido</button>`}</div><div class="rejilla">` +
+  return `<div class="fila"><h2>Órdenes por preparar (${os.length})</h2>${audio?"":`<button class="pri" data-a="sonido">Activar sonido</button>`}</div>` + resumen(os) + `<div class="rejilla">` +
     (os.map(o=>`<div class="card"><div class="titulo grande">${titulo(o.mesa)}</div><div class="chico">${hora(o)} · ${esc(o.mesero)}${o.porEnviar?" · por enviar":""}</div>
       ${porPersona(o.items)}${o.nota?`<p><b>Nota:</b> ${esc(o.nota)}</p>`:""}<p class="grande">${dinero(o.total)}</p>
-      <div class="fila"><button class="pri" data-a="lista" data-v="${o.id}">Lista ✓</button>${esDuena?`<button data-a="cancelar" data-v="${o.id}">${quitar.includes(o.id)?"¿Seguro? Toca otra vez":"Cancelar"}</button>`:""}</div></div>`).join("") || "<p>No hay órdenes pendientes.</p>") + `</div>`;
+      <div class="fila"><button class="pri" data-a="lista" data-v="${o.id}">Lista ✓</button></div></div>`).join("") || "<p>No hay órdenes pendientes.</p>") + `</div>`;
 }
 function vistaCuentas(){
   const grupos = {};
@@ -154,7 +170,7 @@ function vistaCuentas(){
       <p class="grande">Total: ${dinero(total)}</p>${campo("paga:"+k, pagaCon[k]||"", "¿Con cuánto paga? (efectivo)", "decimal")}
       <p class="grande" data-cambio="${esc(k)}">${cambio(da,total)}</p>
       <div class="fila"><button class="pri" data-a="cobrar" data-v="${esc(k)}" data-p="efectivo">Cobrado en efectivo</button><button data-a="cobrar" data-v="${esc(k)}" data-p="transferencia">Por transferencia</button></div>
-      <div class="fila" style="margin-top:12px"><button data-a="agregarA" data-v="${esc(k)}">+ Agregar más</button>${esDuena?`<button data-a="borrarCuenta" data-v="${esc(k)}">${quitar.includes("cta:"+k)?"¿Seguro? Toca otra vez":"Borrar cuenta"}</button>`:""}</div></div>`;
+      <div class="fila" style="margin-top:12px"><button data-a="agregarA" data-v="${esc(k)}">+ Agregar más</button>${esDuena?"":`<button data-a="borrarCuenta" data-v="${esc(k)}">${quitar.includes("cta:"+k)?"¿Seguro? Toca otra vez":"Borrar cuenta"}</button>`}</div></div>`;
   }).join("") || "<p>No hay cuentas abiertas.</p>") + `</div>`;
   if (esDuena) {
     const cobradas = lista(hoy).filter(o=>o.pagada && o.diaPago===dia());
@@ -221,7 +237,7 @@ document.addEventListener("click", ev => {
     if (!os.length) return;
     if (carrito.length && mesa.trim().toLowerCase() !== v) return aviso("Primero envía o vacía el pedido que estás tomando.");
     mesa = os[0].mesa; personas = Math.max(personas, ...os.flatMap(o=>o.items.map(l=>l.persona||1)));
-    persona = 1; tab = "tomar"; render(true); scrollTo(0,0); return aviso("Agrega lo nuevo y envíalo a cocina");
+    os.forEach(o=>o.items.forEach(l=>{ if (l.quien) nombres[l.persona||1] = l.quien; })); persona = 1; tab = "tomar"; render(true); scrollTo(0,0); return aviso("Agrega lo nuevo y envíalo a cocina");
   }
   else if (a === "borrarCuenta") {
     if (!quitar.includes("cta:"+v)) quitar.push("cta:"+v);
@@ -231,6 +247,7 @@ document.addEventListener("click", ev => {
       lote.commit().catch(falla); quitar = quitar.filter(x=>x!=="cta:"+v); delete pagaCon[v]; aviso("Cuenta borrada");
     }
   }
+  else if (a === "llevar") llevar = v === "si";
   else if (a === "plato") f = nuevoForm(v);
   else if (a === "persona") persona = Number(v);
   else if (a === "otraPersona") persona = ++personas;
@@ -247,17 +264,17 @@ document.addEventListener("click", ev => {
     const forms = f.plato !== "bebida" ? [f] : Object.entries(f.porGuiso).filter(([,n])=>n>0).map(([bebida,cant])=>({...f, bebida, cant}));
     if (!forms.length) return aviso("Pon cuántas de cada bebida con +");
     const ls = forms.map(armarLinea), mal = ls.find(l=>typeof l === "string"); if (mal) return aviso(mal);
-    ls.forEach(l=>carrito.push({...l, persona})); f = nuevoForm(f.plato); aviso("Agregado");
+    ls.forEach(l=>carrito.push({...l, persona, llevar})); llevar = false; f = nuevoForm(f.plato); aviso("Agregado");
   }
   else if (a === "borrar") carrito.splice(v,1);
   else if (a === "enviar") {
     const mala = carrito.find(l=>l.usa.some(no));
     if (mala) return aviso("Ya se agotó algo de: " + mala.nombre + " (" + mala.detalle + "). Quítalo.");
     const quien = mesa.trim() || siguientePedido();
-    db.collection("ordenes").add({mesa:quien, nota:nota.trim(), items:carrito, total:carrito.reduce((s,l)=>s+l.total,0),
+    db.collection("ordenes").add({mesa:quien, nota:nota.trim(), items:carrito.map(l=>({...l, quien:(nombres[l.persona]||"").trim()})), total:carrito.reduce((s,l)=>s+l.total,0),
       mesero:user.email.split("@")[0], estado:"nueva", pagada:false, pago:null, dia:dia(), diaPago:null,
       creado:firebase.firestore.FieldValue.serverTimestamp()}).catch(falla);
-    carrito = []; mesa = nota = ""; persona = personas = 1; aviso((navigator.onLine ? "Enviado a cocina: " : "Se enviará al volver el internet: ") + quien);
+    carrito = []; mesa = nota = ""; persona = personas = 1; nombres = {}; aviso((navigator.onLine ? "Enviado a cocina: " : "Se enviará al volver el internet: ") + quien);
   }
   else if (a === "sonido") { audio = new AudioContext(); audio.resume(); pitar(); despierta(); }
   else if (a === "lista") db.doc("ordenes/"+v).update({estado:"lista"}).catch(falla);
@@ -292,7 +309,7 @@ document.addEventListener("click", ev => {
 });
 document.addEventListener("input", ev => {
   const {id, value} = ev.target;
-  if (id === "mesa") mesa = value; else if (id === "nota") nota = value;
+  if (id === "pnombre") nombres[persona] = value; else if (id === "mesa") mesa = value; else if (id === "nota") nota = value;
   else if (["extra","extraP","otro","mixta"].includes(id)) f[id] = value;
   else if (id.startsWith("paga:")) {
     const k = id.slice(5); pagaCon[k] = value;
@@ -333,7 +350,7 @@ function escuchar(){
   ];
 }
 auth.onAuthStateChanged(async u => {
-  bajas.forEach(x=>x()); bajas = []; user = u; carrito = []; persona = personas = 1; abiertas = new Map(); hoy = new Map();
+  bajas.forEach(x=>x()); bajas = []; user = u; carrito = []; persona = personas = 1; nombres = {}; abiertas = new Map(); hoy = new Map();
   if (!u) return vistaEntrar();
   const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(u.email.toLowerCase()));
   esDuena = [...new Uint8Array(h)].map(x=>x.toString(16).padStart(2,"0")).join("") === DUENA;
