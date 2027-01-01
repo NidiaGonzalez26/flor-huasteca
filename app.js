@@ -10,11 +10,13 @@ const auth = firebase.auth(), db = firebase.firestore();
 db.enablePersistence({synchronizeTabs:true}).catch(()=>{});
 const DUENA = "14cf0be6bb3dbb15e61f7c9c34c9963ae03aef22dbc8a34f81837fe4ba0d31f9";   // huella del correo de cocina
 
+function dia_(){ const d = new Date(); return new Date(d - d.getTimezoneOffset()*60000).toISOString().slice(0,10); }
+
 const INICIAL = {
   precios:{gordita:12,bocol:14,sope:25,migada:80,chilHuevo:90,chilCecina:120,chilAmbos:120,
-           orden:90,ordenUno:120,ordenDos:150,pieza:18,rellenaHuevo:10,huevos:80},
+           orden:90,ordenUno:120,ordenDos:150,pieza:18,piezaHuevo:30,piezaCecina:30,rellenaHuevo:10,huevos:80},
   guisos:["Deshebrada","Huevo verde","Chicharrón","Puerco verde","Frijoles con queso","Requesón","Papa con chorizo","Nopales con queso"],
-  salsas:["Huasteca","Entomatadas","Ajonjolinadas","Enchirizadas","Enfrijoladas","Verdes"],
+  salsas:["Huasteca","Entomatadas","Ajonjolinadas","Enchorizadas","Enfrijoladas","Verdes"],
   estilos:["A la mexicana","Con chorizo","Revueltos","Fritos","Estrellados"],
   bebidas:[["Café",25],["Atole de piña (taza)",25],["Jamaica ½ L",25],["Jamaica 1 L",35],["Agua natural ½ L",10],["Agua natural 1 L",18],["Coca",30],
     ["Escuis piña",30],["Escuis fresa",30],["Escuis manzana",30],["Boing mango",25],["Boing fresa",25],["Boing uva",25],["Boing guanábana",25],
@@ -24,15 +26,16 @@ const INICIAL = {
 const PLATOS = {gordita:"Gorditas",bocol:"Bocoles",sope:"Sopes",migada:"Migadas",ench:"Enchiladas",chil:"Chilaquiles",huevos:"Huevos al gusto",bebida:"Bebidas"};
 const ETIQUETAS = {gordita:"Gordita",bocol:"Bocol",sope:"Sope",migada:"Migada",chilHuevo:"Chilaquiles con huevo",chilCecina:"Chilaquiles con cecina",
   chilAmbos:"Chilaquiles huevo y cecina",orden:"Orden de enchiladas sola",ordenUno:"Orden con huevo o cecina",ordenDos:"Orden con huevo y cecina",
-  pieza:"Enchilada por pieza",rellenaHuevo:"Extra relleno de huevo",huevos:"Huevos al gusto"};
+  pieza:"Enchilada por pieza",piezaHuevo:"Pieza: extra huevo",piezaCecina:"Pieza: extra cecina",rellenaHuevo:"Extra relleno de huevo",huevos:"Huevos al gusto"};
 
 let menu = INICIAL, user = null, esDuena = false, tab = "tomar", carrito = [], mesa = "", nota = "", persona = 1, personas = 1;
 let f = nuevoForm("gordita"), abiertas = new Map(), hoy = new Map(), pagaCon = {}, vistas = null, audio = null, pendiente = false, quitar = [], llevar = false, nombres = {};
+let pagadas = new Map(), fechaVer = dia_(), viendo = new Set(), bajaPagadas = null;
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const dinero = n => "$" + Number(n).toLocaleString("es-MX");
-const dia = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset()*60000).toISOString().slice(0,10); };
+const dia = dia_;
 const no = k => !!menu.agotado[k];
 function nuevoForm(plato){ return {plato,cant:1,guisos:[],porGuiso:{},mixta:"",salsa:[],forma:"orden",huevo:false,cecina:false,relleno:"",color:"",estilo:"",otro:"",bebida:"",extra:"",extraP:""}; }
 function aviso(t){ const a=$("#aviso"); a.textContent=t; a.style.display="block"; clearTimeout(a.t); a.t=setTimeout(()=>a.style.display="none",3500); }
@@ -59,7 +62,11 @@ function armarLinea(f){
       if (f.huevo) { det.push("con huevo"); usa.push("i:Huevo"); }
       if (f.cecina) { det.push("con cecina"); usa.push("i:Cecina"); }
       if (!n) det.push("sin cecina ni huevo");
-    } else { nombre = "Enchilada (pieza)"; unit = P.pieza; }
+    } else {
+      nombre = "Enchilada (pieza)"; unit = P.pieza;
+      if (f.huevo) { det.push("con huevo"); usa.push("i:Huevo"); unit += P.piezaHuevo; }
+      if (f.cecina) { det.push("con cecina"); usa.push("i:Cecina"); unit += P.piezaCecina; }
+    }
     if (f.relleno === "huevo" && f.forma === "orden") { det.push("rellenas de huevo"); usa.push("i:Huevo"); unit += P.rellenaHuevo; }
     if (f.relleno === "queso") { det.push("rellenas de queso"); usa.push("i:Queso"); }
     if (f.forma === "orden" && f.mixta.trim()) det.push("Nota: "+f.mixta.trim());
@@ -103,6 +110,7 @@ function vistaTomar(){
     h += `<h3>${f.forma==="orden"?"Salsas (puedes elegir varias)":"Salsa"}</h3><div class="fila">${menu.salsas.map(s=>chip("salsa",s,s,f.salsa.includes(s),no("s:"+s))).join("")}</div>
       <h3>¿Orden o pieza?</h3><div class="fila">${chip("forma","orden","Orden de 5",f.forma==="orden")}${chip("forma","pieza","Por pieza",f.forma==="pieza")}</div>`;
     if (f.forma === "orden") h += `<h3>Acompañadas</h3><div class="fila">${chip("huevo","","Con huevo",f.huevo,no("i:Huevo"))}${chip("cecina","","Con cecina",f.cecina,no("i:Cecina"))}</div>`;
+    else h += `<h3>Extras por pieza</h3><div class="fila">${chip("huevo","","Con huevo (+"+dinero(menu.precios.piezaHuevo)+")",f.huevo,no("i:Huevo"))}${chip("cecina","","Con cecina (+"+dinero(menu.precios.piezaCecina)+")",f.cecina,no("i:Cecina"))}</div>`;
     h += `<h3>Relleno</h3><div class="fila">${chip("relleno","","Sencillas",!f.relleno)}${chip("relleno","queso","Queso",f.relleno==="queso",no("i:Queso"))}${f.forma==="orden"?chip("relleno","huevo","Huevo (+"+dinero(menu.precios.rellenaHuevo)+")",f.relleno==="huevo",no("i:Huevo")):""}</div>`;
   }
   if (f.plato === "ench" && f.forma === "orden") h += `<h3>Nota de salsas (opcional)</h3>${campo("mixta", f.mixta, "Ej. 3 verdes y 2 huasteca")}`;
@@ -140,7 +148,7 @@ const lista = m => [...m.values()].sort((a,b)=>(a.creado?.seconds??9e12)-(b.crea
 const todas = () => new Map([...hoy, ...abiertas]);
 
 // Lo que falta por preparar; solo sale lo que se ocupa.
-function resumen(os){
+function resumen(os, encabezado="Por preparar"){
   const t = {};
   os.flatMap(o=>o.items).forEach(l=>{
     let k = l.usa?.[0];
@@ -151,13 +159,13 @@ function resumen(os){
   const filas = [["Gorditas",t.gordita],["Bocoles",t.bocol],["Sopes",t.sope],["Migadas",t.migada],
     ["Chilaquiles",t.chil],["Órdenes de huevo",t.huevos],["Tortillas",tortillas]].filter(([,n])=>n);
   if (!filas.length) return "";
-  return `<div class="card"><h3>Por preparar</h3>${filas.map(([x,n])=>`<div class="linea"><div>${x}</div><b class="grande">${n}</b></div>`).join("")}</div>`;
+  return `<div class="card resumen">${encabezado?`<h3>${encabezado}</h3>`:""}${filas.map(([x,n])=>`<div class="linea"><div>${x}</div><b class="grande">${n}</b></div>`).join("")}</div>`;
 }
 function vistaOrdenes(){
   const os = lista(todas()).filter(o=>o.estado==="nueva");
   return `<div class="fila"><h2>Órdenes por preparar (${os.length})</h2>${audio?"":`<button class="pri" data-a="sonido">Activar sonido</button>`}</div>` + resumen(os) + `<div class="rejilla">` +
     (os.map(o=>`<div class="card"><div class="titulo grande">${titulo(o.mesa)}</div><div class="chico">${hora(o)} · ${esc(o.mesero)}${o.porEnviar?" · por enviar":""}</div>
-      ${porPersona(o.items)}${o.nota?`<p><b>Nota:</b> ${esc(o.nota)}</p>`:""}<p class="grande">${dinero(o.total)}</p>
+      ${resumen([o], "")}${porPersona(o.items)}${o.nota?`<p><b>Nota:</b> ${esc(o.nota)}</p>`:""}<p class="grande">${dinero(o.total)}</p>
       <div class="fila"><button class="pri" data-a="lista" data-v="${o.id}">Lista ✓</button>${esDuena?"":`<button data-a="cancelar" data-v="${o.id}">${quitar.includes(o.id)?"¿Seguro? Toca otra vez":"Borrar pedido"}</button>`}</div></div>`).join("") || "<p>No hay órdenes pendientes.</p>") + `</div>`;
 }
 function vistaCuentas(){
@@ -171,13 +179,73 @@ function vistaCuentas(){
       <div class="fila"><button class="pri" data-a="cobrar" data-v="${esc(k)}" data-p="efectivo">Cobrado en efectivo</button><button data-a="cobrar" data-v="${esc(k)}" data-p="transferencia">Por transferencia</button></div>
       <div class="fila" style="margin-top:12px"><button data-a="agregarA" data-v="${esc(k)}">+ Agregar más</button><button data-a="borrarCuenta" data-v="${esc(k)}">${quitar.includes("cta:"+k)?"¿Seguro? Toca otra vez":"Borrar cuenta"}</button></div></div>`;
   }).join("") || "<p>No hay cuentas abiertas.</p>") + `</div>`;
-  if (esDuena) {
-    const cobradas = lista(hoy).filter(o=>o.pagada && o.diaPago===dia());
-    const suma = p => cobradas.filter(o=>o.pago===p).reduce((s,o)=>s+o.total,0);
-    h += `<h2>Cobrado hoy</h2><div class="card">Efectivo: <b>${dinero(suma("efectivo"))}</b><br>Transferencia: <b>${dinero(suma("transferencia"))}</b><p class="grande">Total: ${dinero(suma("efectivo")+suma("transferencia"))}</p></div>`;
-    h += cobradas.map(o=>`<div class="linea"><div><b>${titulo(o.mesa)}</b><div class="chico">${hora(o)} · ${esc(o.pago)} · ${dinero(o.total)}</div></div><button data-a="cancelar" data-v="${o.id}">${quitar.includes(o.id)?"¿Seguro? Toca otra vez":"Borrar"}</button></div>`).join("");
-  }
+  if (esDuena) h += vistaCobradas();
   return h;
+}
+// Junta las cuentas cobradas: todo lo que se pagó junto sale en una sola.
+function cuentasCobradas(){
+  const g = {};
+  lista(pagadas).filter(o=>o.pagada).forEach(o=>(g[o.pagoId || o.mesa.trim().toLowerCase()+"|"+o.pago] ||= []).push(o));
+  return Object.entries(g).map(([k,os])=>({k, os, mesa:os[0].mesa, pago:os[0].pago, recibido:os[0].recibido, total:os.reduce((s,o)=>s+o.total,0)}));
+}
+const pagoCon = c => c.recibido >= c.total ? `Pagó con ${dinero(c.recibido)} · Cambio ${dinero(c.recibido-c.total)}` : "";
+const fechaBonita = d => d.split("-").reverse().join("/");
+function vistaCobradas(){
+  const cs = cuentasCobradas();
+  const suma = p => cs.filter(c=>c.pago===p).reduce((s,c)=>s+c.total,0);
+  let h = `<h2>${fechaVer===dia()?"Cobrado hoy":"Cobrado el "+fechaBonita(fechaVer)}</h2>
+    <input type="date" id="fecha" value="${fechaVer}" max="${dia()}">
+    <div class="card">Efectivo: <b>${dinero(suma("efectivo"))}</b><br>Transferencia: <b>${dinero(suma("transferencia"))}</b><p class="grande">Total: ${dinero(suma("efectivo")+suma("transferencia"))}</p>
+    <button class="pri" data-a="pdf">📄 PDF del día</button></div>`;
+  h += cs.map(c=>{ const ver = viendo.has(c.k);
+    return `<div class="card"><div class="linea"><div><b>${titulo(c.mesa)}</b><div class="chico">${hora(c.os[0])} · ${esc(c.pago)} · ${dinero(c.total)}</div></div><button data-a="ver" data-v="${esc(c.k)}">${ver?"Cerrar":"Ver"}</button></div>`+
+      (ver ? porPersona(c.os.flatMap(o=>o.items)) + c.os.filter(o=>o.nota).map(o=>`<p><b>Nota:</b> ${esc(o.nota)}</p>`).join("") +
+        `<p class="grande">Total: ${dinero(c.total)}</p><p>Pago: ${esc(c.pago)}${pagoCon(c)?"<br>"+pagoCon(c):""}</p>` +
+        c.os.map((o,i)=>`<button data-a="cancelar" data-v="${o.id}">${quitar.includes(o.id)?"¿Seguro? Toca otra vez":c.os.length>1?"Borrar envío "+(i+1)+" ("+dinero(o.total)+")":"Borrar"}</button>`).join(" ") : "") + `</div>`;
+  }).join("");
+  return h + (cs.length ? "" : "<p>No hay cuentas cobradas en esta fecha.</p>");
+}
+function hacerPDF(){
+  if (!window.jspdf) return aviso("No cargó el creador de PDF. Revisa el internet y abre de nuevo.");
+  const doc = new jspdf.jsPDF({unit:"mm", format:"letter"});
+  const limpio = t => String(t ?? "").replace(/[^\x20-\xFF]/g,"").trim();
+  let y = 18;
+  const renglon = (t, precio="", {tam=11, negrita=false}={}) => {
+    doc.setFont("helvetica", negrita?"bold":"normal").setFontSize(tam);
+    doc.splitTextToSize(limpio(t), 155).forEach((x,i)=>{
+      if (y > 265) { doc.addPage(); y = 18; }
+      doc.text(x, 15, y); if (!i && precio) doc.text(precio, 200, y, {align:"right"});
+      y += tam*0.5;
+    });
+  };
+  const productos = os => os.flatMap(o=>o.items).forEach(l=>
+    renglon(`${l.cant} × ${l.nombre}${l.detalle?": "+l.detalle:""}${l.llevar?" (para llevar)":""}${l.quien?" - "+l.quien:""}`, dinero(l.total)));
+  const cs = cuentasCobradas(), suma = p => cs.filter(c=>c.pago===p).reduce((s,c)=>s+c.total,0);
+  renglon("Flor Huasteca", "", {tam:18, negrita:true}); renglon("Ventas del " + fechaBonita(fechaVer), "", {tam:13}); y += 4;
+  cs.forEach(c=>{
+    renglon(`${/^pedido \d+$/i.test(c.mesa)?c.mesa:"Mesa: "+c.mesa} · ${hora(c.os[0])} · ${c.pago}`, "", {negrita:true});
+    productos(c.os); renglon("Total de la cuenta", dinero(c.total), {negrita:true});
+    if (pagoCon(c)) renglon(pagoCon(c));
+    y += 4;
+  });
+  renglon("Cuentas cobradas: " + cs.length, "", {tam:12});
+  renglon("Efectivo", dinero(suma("efectivo")), {tam:12}); renglon("Transferencia", dinero(suma("transferencia")), {tam:12});
+  renglon("TOTAL VENDIDO", dinero(suma("efectivo")+suma("transferencia")), {tam:14, negrita:true});
+  const sin = lista(abiertas).filter(o=>o.dia===fechaVer);
+  if (sin.length) {
+    y += 6; renglon("Pedidos sin cobrar (no suman al total)", "", {tam:13, negrita:true});
+    sin.forEach(o=>{ renglon(`${o.mesa} · ${hora(o)}`, dinero(o.total), {negrita:true}); productos([o]); });
+  }
+  const nombre = `ventas-${fechaVer}.pdf`, archivo = new File([doc.output("blob")], nombre, {type:"application/pdf"});
+  if (navigator.canShare?.({files:[archivo]})) navigator.share({files:[archivo]}).catch(e=>{ if (e.name !== "AbortError") doc.save(nombre); });
+  else doc.save(nombre);
+}
+function verPagadas(){
+  bajaPagadas?.(); pagadas = new Map(); viendo = new Set();
+  if (!esDuena) return;
+  bajaPagadas = db.collection("ordenes").where("diaPago","==",fechaVer).onSnapshot(s=>{
+    pagadas = new Map(s.docs.map(d=>[d.id,{id:d.id,...d.data()}])); if (tab === "cuentas") render();
+  }, e => aviso("No se pueden leer los datos: " + e.message));
 }
 const cambio = (da,total) => !da ? "" : da >= total ? "Cambio: "+dinero(da-total) : "Faltan: "+dinero(total-da);
 
@@ -275,14 +343,16 @@ document.addEventListener("click", ev => {
       creado:firebase.firestore.FieldValue.serverTimestamp()}).catch(falla);
     carrito = []; mesa = nota = ""; persona = personas = 1; nombres = {}; aviso((navigator.onLine ? "Enviado a cocina: " : "Se enviará al volver el internet: ") + quien);
   }
+  else if (a === "ver") viendo.has(v) ? viendo.delete(v) : viendo.add(v);
+  else if (a === "pdf") return hacerPDF();
   else if (a === "sonido") { audio = new AudioContext(); audio.resume(); pitar(); despierta(); }
   else if (a === "lista") db.doc("ordenes/"+v).update({estado:"lista"}).catch(falla);
   else if (a === "cancelar") {
     if (quitar.includes(v)) db.doc("ordenes/"+v).delete().catch(falla); else quitar.push(v);
   }
   else if (a === "cobrar") {
-    const lote = db.batch();
-    lista(abiertas).filter(o=>o.mesa.trim().toLowerCase()===v).forEach(o=>lote.update(db.doc("ordenes/"+o.id),{pagada:true,pago:b.dataset.p,diaPago:dia()}));
+    const lote = db.batch(), pagoId = v+"|"+Date.now(), recibido = b.dataset.p === "efectivo" ? Number(pagaCon[v]) || null : null;
+    lista(abiertas).filter(o=>o.mesa.trim().toLowerCase()===v).forEach(o=>lote.update(db.doc("ordenes/"+o.id),{pagada:true,pago:b.dataset.p,diaPago:dia(),pagoId,recibido}));
     lote.commit().catch(falla); delete pagaCon[v]; aviso("Cuenta cobrada");
   }
   else if (a === "hay") ref().set({agotado:{[v]:!no(v)}},{merge:true}).catch(falla);
@@ -316,6 +386,9 @@ document.addEventListener("input", ev => {
     ev.target.parentElement.querySelector("[data-cambio]").textContent = cambio(Number(value),total);
   }
 });
+document.addEventListener("change", ev => {
+  if (ev.target.id === "fecha") { fechaVer = ev.target.value || dia(); verPagadas(); ev.target.blur(); render(true); }
+});
 document.addEventListener("focusout", () => setTimeout(()=>{ if (pendiente) render(); }, 300));
 
 function pitar(){
@@ -329,13 +402,16 @@ document.addEventListener("visibilitychange", ()=>{ if (!document.hidden && user
 /* ---------- datos en vivo ---------- */
 let bajas = [], diaEscuchado = "";
 function escuchar(){
-  bajas.forEach(x=>x()); diaEscuchado = dia(); vistas = null;
+  bajas.forEach(x=>x()); diaEscuchado = dia(); vistas = null; fechaVer = diaEscuchado; verPagadas();
   const leer = s => new Map(s.docs.map(d=>[d.id,{id:d.id,...d.data(),porEnviar:d.metadata.hasPendingWrites}]));
   const error = e => aviso("No se pueden leer los datos: " + e.message);
   bajas = [
     ref().onSnapshot(s=>{
       if (s.exists) menu = {...INICIAL, ...s.data(), precios:{...INICIAL.precios, ...s.data().precios}};
       else if (esDuena && !s.metadata.fromCache) ref().set(INICIAL).catch(falla);
+      // Corrige el nombre que quedó guardado con falta de ortografía.
+      menu.salsas = menu.salsas.map(x=>x==="Enchirizadas"?"Enchorizadas":x);
+      if (menu.agotado?.["s:Enchirizadas"] !== undefined) menu.agotado["s:Enchorizadas"] ??= menu.agotado["s:Enchirizadas"];
       render();
     }, error),
     db.collection("ordenes").where("pagada","==",false).onSnapshot({includeMetadataChanges:true}, s=>{
@@ -349,7 +425,7 @@ function escuchar(){
   ];
 }
 auth.onAuthStateChanged(async u => {
-  bajas.forEach(x=>x()); bajas = []; user = u; carrito = []; persona = personas = 1; nombres = {}; abiertas = new Map(); hoy = new Map();
+  bajas.forEach(x=>x()); bajas = []; bajaPagadas?.(); bajaPagadas = null; pagadas = new Map(); user = u; carrito = []; persona = personas = 1; nombres = {}; abiertas = new Map(); hoy = new Map();
   if (!u) return vistaEntrar();
   const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(u.email.toLowerCase()));
   esDuena = [...new Uint8Array(h)].map(x=>x.toString(16).padStart(2,"0")).join("") === DUENA;
